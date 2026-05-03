@@ -1,0 +1,5 @@
+shipment_id,order_id,logistics_status,ship_time,sign_time
+S5001,O1001,to_ship,2026-04-30T10:00:00,
+S5002,O1002,in_transit,2026-04-30T10:10:00,
+S5003,O1004,signed,2026-04-30T10:30:00,2026-04-30T15:00:00
+

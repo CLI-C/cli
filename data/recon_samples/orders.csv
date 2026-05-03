@@ -1,0 +1,6 @@
+order_id,order_status,order_amount,currency,order_time,store_id,channel
+O1001,paid,100.00,CNY,2026-04-30T09:00:00,STORE_A,wechat
+O1002,shipped,200.00,CNY,2026-04-30T09:10:00,STORE_A,alipay
+O1003,closed,300.00,CNY,2026-04-30T09:20:00,STORE_B,wechat
+O1004,signed,150.00,CNY,2026-04-30T09:30:00,STORE_B,card
+
