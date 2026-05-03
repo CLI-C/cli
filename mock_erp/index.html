@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>模拟 ERP - 应付发票入账</title>
+    <style>
+      :root {
+        --bg: #f4f5f7;
+        --panel: #ffffff;
+        --text: #20252b;
+        --muted: #5a6572;
+        --line: #d8dee6;
+        --accent: #007f5f;
+        --accent-strong: #00684d;
+        --danger: #c1121f;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+        color: var(--text);
+        background: linear-gradient(180deg, #eef2f7 0%, #f7f8fa 55%, #fbfcfd 100%);
+      }
+
+      .shell {
+        display: grid;
+        grid-template-columns: 220px 1fr;
+        min-height: 100vh;
+      }
+
+      .sidebar {
+        background: #1f2a37;
+        color: #ecf2f9;
+        padding: 20px 16px;
+      }
+
+      .brand {
+        margin: 0 0 18px;
+        font-size: 18px;
+        font-weight: 700;
+      }
+
+      .menu-btn {
+        display: block;
+        width: 100%;
+        margin-bottom: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.06);
+        color: #ecf2f9;
+        text-align: left;
+        padding: 10px 12px;
+        cursor: pointer;
+      }
+
+      .menu-btn.active {
+        background: rgba(0, 127, 95, 0.28);
+        border-color: rgba(0, 127, 95, 0.55);
+      }
+
+      .toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 12px;
+      }
+
+      .toolbar h2 {
+        margin: 0;
+      }
+
+      .main {
+        padding: 20px;
+      }
+
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 16px;
+      }
+
+      .panel + .panel {
+        margin-top: 14px;
+      }
+
+      .row {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+
+      .field label {
+        display: block;
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 6px;
+      }
+
+      .field input {
+        width: 100%;
+        height: 34px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 0 10px;
+      }
+
+      .actions {
+        display: flex;
+        gap: 10px;
+      }
+
+      button.primary {
+        border: 0;
+        border-radius: 6px;
+        background: var(--accent);
+        color: #fff;
+        height: 34px;
+        padding: 0 14px;
+        cursor: pointer;
+      }
+
+      button.primary:hover {
+        background: var(--accent-strong);
+      }
+
+      button.ghost {
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: #fff;
+        color: var(--text);
+        height: 34px;
+        padding: 0 14px;
+        cursor: pointer;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+
+      th,
+      td {
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        padding: 8px 6px;
+      }
+
+      th {
+        color: var(--muted);
+        font-weight: 600;
+      }
+
+      .status {
+        margin-top: 10px;
+        color: var(--muted);
+        min-height: 18px;
+      }
+
+      .status.error {
+        color: var(--danger);
+      }
+
+      #screen-app {
+        display: none;
+      }
+
+      .view {
+        display: none;
+      }
+
+      .view.active {
+        display: block;
+      }
+
+      @media (max-width: 900px) {
+        .shell {
+          grid-template-columns: 1fr;
+        }
+
+        .sidebar {
+          padding: 12px;
+        }
+
+        .row {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar">
+        <h1 class="brand">Mock ERP</h1>
+        <button id="menu-ap" class="menu-btn active" type="button">应付工作台</button>
+        <button id="menu-invoice-entry" class="menu-btn" type="button">发票录入</button>
+      </aside>
+
+      <main class="main">
+        <section id="screen-login" class="panel">
+          <h2 style="margin-top: 0">登录</h2>
+          <div class="row">
+            <div class="field">
+              <label for="login-username">用户名</label>
+              <input id="login-username" type="text" value="ap_user" />
+            </div>
+            <div class="field">
+              <label for="login-password">密码</label>
+              <input id="login-password" type="password" value="P@ssw0rd" />
+            </div>
+            <div class="field">
+              <label for="login-company-code">公司代码</label>
+              <input id="login-company-code" type="text" value="1000" />
+            </div>
+          </div>
+          <div class="actions">
+            <button id="login-button" class="primary" type="button">登录</button>
+          </div>
+          <div id="login-status" class="status"></div>
+        </section>
+
+        <section id="screen-app">
+          <div id="view-ap" class="view active">
+            <div class="panel">
+              <div class="toolbar">
+                <h2>应付工作台</h2>
+              </div>
+              <div class="row">
+                <div class="field">
+                  <label>今日待处理</label>
+                  <input id="stat-pending" type="text" readonly />
+                </div>
+                <div class="field">
+                  <label>今日已入账</label>
+                  <input id="stat-posted" type="text" readonly />
+                </div>
+                <div class="field">
+                  <label>最近入账单号</label>
+                  <input id="stat-latest-doc" type="text" readonly />
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h2 style="margin-top: 0">已入账单据</h2>
+              <table id="posted-table">
+                <thead>
+                  <tr>
+                    <th>入账单号</th>
+                    <th>发票号</th>
+                    <th>供应商ID</th>
+                    <th>金额</th>
+                    <th>发票日期</th>
+                    <th>创建时间</th>
+                  </tr>
+                </thead>
+                <tbody id="posted-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="view-invoice-entry" class="view">
+            <div class="panel">
+              <h2 style="margin-top: 0">应付发票入账</h2>
+            <div class="row">
+              <div class="field">
+                <label for="field-invoice-no">发票号</label>
+                <input id="field-invoice-no" type="text" />
+              </div>
+              <div class="field">
+                <label for="field-supplier-id">供应商ID</label>
+                <input id="field-supplier-id" type="text" />
+              </div>
+              <div class="field">
+                <label for="field-supplier-name">供应商名称</label>
+                <input id="field-supplier-name" type="text" />
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="field">
+                <label for="field-po-no">采购单号</label>
+                <input id="field-po-no" type="text" />
+              </div>
+              <div class="field">
+                <label for="field-amount-total">含税总额</label>
+                <input id="field-amount-total" type="number" step="0.01" />
+              </div>
+              <div class="field">
+                <label for="field-tax-amount">税额</label>
+                <input id="field-tax-amount" type="number" step="0.01" />
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="field">
+                <label for="field-invoice-date">发票日期</label>
+                <input id="field-invoice-date" type="date" />
+              </div>
+              <div class="field">
+                <label for="field-bank-account">银行账号</label>
+                <input id="field-bank-account" type="text" />
+              </div>
+              <div class="field">
+                <label for="field-currency">币种</label>
+                <input id="field-currency" type="text" value="CNY" />
+              </div>
+            </div>
+
+            <div class="actions">
+              <button id="btn-submit-posting" class="primary" type="button">提交入账</button>
+              <button id="btn-clear-form" class="ghost" type="button">清空</button>
+            </div>
+            <div id="posting-status" class="status"></div>
+            <div id="posting-document-number" class="status"></div>
+          </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script>
+      const loginScreen = document.getElementById("screen-login");
+      const appScreen = document.getElementById("screen-app");
+      const loginStatus = document.getElementById("login-status");
+      const postingStatus = document.getElementById("posting-status");
+      const postingDocumentNumber = document.getElementById("posting-document-number");
+      const tableBody = document.getElementById("posted-table-body");
+      const menuAp = document.getElementById("menu-ap");
+      const menuInvoiceEntry = document.getElementById("menu-invoice-entry");
+      const viewAp = document.getElementById("view-ap");
+      const viewInvoiceEntry = document.getElementById("view-invoice-entry");
+      const statPending = document.getElementById("stat-pending");
+      const statPosted = document.getElementById("stat-posted");
+      const statLatestDoc = document.getElementById("stat-latest-doc");
+
+      const fields = {
+        invoiceNo: document.getElementById("field-invoice-no"),
+        supplierId: document.getElementById("field-supplier-id"),
+        supplierName: document.getElementById("field-supplier-name"),
+        poNo: document.getElementById("field-po-no"),
+        amountTotal: document.getElementById("field-amount-total"),
+        taxAmount: document.getElementById("field-tax-amount"),
+        invoiceDate: document.getElementById("field-invoice-date"),
+        bankAccount: document.getElementById("field-bank-account"),
+        currency: document.getElementById("field-currency")
+      };
+
+      const storageKey = "mock_erp_postings_v1";
+
+      function loadPostings() {
+        const raw = localStorage.getItem(storageKey);
+        if (!raw) {
+          return [];
+        }
+        try {
+          return JSON.parse(raw);
+        } catch {
+          return [];
+        }
+      }
+
+      function savePostings(rows) {
+        localStorage.setItem(storageKey, JSON.stringify(rows));
+      }
+
+      function renderPostings() {
+        const rows = loadPostings();
+        tableBody.innerHTML = "";
+        rows.forEach((row) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td>${row.postingDocNo}</td>
+            <td>${row.invoiceNo}</td>
+            <td>${row.supplierId}</td>
+            <td>${row.amountTotal}</td>
+            <td>${row.invoiceDate}</td>
+            <td>${row.createdAt}</td>
+          `;
+          tableBody.appendChild(tr);
+        });
+        statPosted.value = String(rows.length);
+        statPending.value = "0";
+        statLatestDoc.value = rows.length > 0 ? rows[0].postingDocNo : "-";
+      }
+
+      function switchView(target) {
+        if (target === "ap") {
+          menuAp.classList.add("active");
+          menuInvoiceEntry.classList.remove("active");
+          viewAp.classList.add("active");
+          viewInvoiceEntry.classList.remove("active");
+          return;
+        }
+        menuInvoiceEntry.classList.add("active");
+        menuAp.classList.remove("active");
+        viewInvoiceEntry.classList.add("active");
+        viewAp.classList.remove("active");
+      }
+
+      function clearForm() {
+        fields.invoiceNo.value = "";
+        fields.supplierId.value = "";
+        fields.supplierName.value = "";
+        fields.poNo.value = "";
+        fields.amountTotal.value = "";
+        fields.taxAmount.value = "";
+        fields.invoiceDate.value = "";
+        fields.bankAccount.value = "";
+        fields.currency.value = "CNY";
+      }
+
+      function generatePostingDocNo() {
+        const now = new Date();
+        const ts =
+          now.getFullYear().toString().slice(2) +
+          String(now.getMonth() + 1).padStart(2, "0") +
+          String(now.getDate()).padStart(2, "0") +
+          String(now.getHours()).padStart(2, "0") +
+          String(now.getMinutes()).padStart(2, "0") +
+          String(now.getSeconds()).padStart(2, "0");
+        const randomPart = Math.floor(Math.random() * 900 + 100);
+        return `AP${ts}${randomPart}`;
+      }
+
+      document.getElementById("login-button").addEventListener("click", () => {
+        const username = document.getElementById("login-username").value.trim();
+        const password = document.getElementById("login-password").value.trim();
+        const companyCode = document.getElementById("login-company-code").value.trim();
+        if (!username || !password || !companyCode) {
+          loginStatus.textContent = "登录失败：用户名、密码和公司代码不能为空。";
+          loginStatus.className = "status error";
+          return;
+        }
+        loginStatus.textContent = "登录成功。";
+        loginStatus.className = "status";
+        loginScreen.style.display = "none";
+        appScreen.style.display = "block";
+        switchView("ap");
+      });
+
+      document.getElementById("btn-submit-posting").addEventListener("click", () => {
+        if (!fields.invoiceNo.value.trim() || !fields.supplierId.value.trim() || !fields.amountTotal.value.trim()) {
+          postingStatus.textContent = "提交失败：发票号、供应商ID和金额不能为空。";
+          postingStatus.className = "status error";
+          postingDocumentNumber.textContent = "";
+          return;
+        }
+
+        const postingDocNo = generatePostingDocNo();
+        const row = {
+          postingDocNo,
+          invoiceNo: fields.invoiceNo.value.trim(),
+          supplierId: fields.supplierId.value.trim(),
+          amountTotal: fields.amountTotal.value.trim(),
+          invoiceDate: fields.invoiceDate.value.trim(),
+          createdAt: new Date().toISOString()
+        };
+
+        const rows = loadPostings();
+        rows.unshift(row);
+        savePostings(rows);
+        renderPostings();
+
+        postingStatus.textContent = "入账成功。";
+        postingStatus.className = "status";
+        postingDocumentNumber.textContent = `入账单号：${postingDocNo}`;
+      });
+
+      document.getElementById("btn-clear-form").addEventListener("click", () => {
+        clearForm();
+        postingStatus.textContent = "";
+        postingDocumentNumber.textContent = "";
+      });
+
+      menuAp.addEventListener("click", () => switchView("ap"));
+      menuInvoiceEntry.addEventListener("click", () => switchView("entry"));
+
+      renderPostings();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,23 @@
+{
+  "invoice": {
+    "invoice_no": "${invoice_no}",
+    "supplier_id": "${supplier_id}",
+    "supplier_name": "${supplier_name}",
+    "supplier_tax_id": "${supplier_tax_id}",
+    "po_no": "${po_no}",
+    "total_amount": ${total_amount},
+    "tax_amount": ${tax_amount},
+    "invoice_date": "${invoice_date}",
+    "bank_account": "${bank_account}",
+    "ocr_confidence": ${ocr_confidence},
+    "has_attachment": ${has_attachment},
+    "currency": "${currency}"
+  },
+  "suppliers": ${suppliers_json_array},
+  "purchase_orders": ${purchase_orders_json_array},
+  "historical_invoice_keys": ${historical_invoice_keys_json_array},
+  "agent_options": {
+    "include_checklist": true
+  }
+}
+
