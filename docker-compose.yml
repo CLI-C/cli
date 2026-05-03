@@ -1,0 +1,18 @@
+services:
+  recon-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: rpa-recon-server
+    ports:
+      - "8030:8030"
+    environment:
+      DEEPSEEK_ENABLE_LLM: "${DEEPSEEK_ENABLE_LLM:-0}"
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+      DEEPSEEK_BASE_URL: "${DEEPSEEK_BASE_URL:-https://api.deepseek.com}"
+      DEEPSEEK_MODEL: "${DEEPSEEK_MODEL:-deepseek-v4-flash}"
+      DEEPSEEK_TIMEOUT_SECONDS: "${DEEPSEEK_TIMEOUT_SECONDS:-15}"
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    restart: unless-stopped
