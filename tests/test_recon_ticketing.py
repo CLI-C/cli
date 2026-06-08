@@ -11,11 +11,10 @@ from services.recon.ticketing import dispatch_tickets
 class ReconTicketingTests(unittest.TestCase):
     def test_dispatch_tickets_for_exceptions(self) -> None:
         base = Path("data/recon_samples")
-        report = reconcile(
-            parse_orders((base / "orders.csv").read_bytes()),
-            parse_payments((base / "payments.csv").read_bytes()),
-            parse_logistics((base / "logistics.csv").read_bytes()),
-        )
+        orders, _ = parse_orders((base / "orders.csv").read_bytes())
+        pays, _ = parse_payments((base / "payments.csv").read_bytes())
+        logs, _ = parse_logistics((base / "logistics.csv").read_bytes())
+        report = reconcile(orders, pays, logs)
         result = dispatch_tickets(report)
         self.assertGreaterEqual(result["ticket_total"], 1)
         self.assertEqual(result["ticket_total"], len(result["tickets"]))

@@ -1,0 +1,5 @@
+Payment ID,Order ID,Pay Status,Pay Amount,Pay Channel,Pay Time,Refund Amount
+PY4001,O4001,success,450.00,wechat,2026-05-03T09:01:00,0
+PY4002,O4002,success,128.50,alipay,2026-05-03T09:11:00,0
+PY4003,O4003,success,800.00,card,2026-05-03T09:21:00,0
+PY4004,O4004,failed,0.00,wechat,2026-05-03T09:31:00,0

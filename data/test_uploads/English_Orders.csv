@@ -1,0 +1,5 @@
+Order ID,Status,Amount,Currency,Created At,Store ID,Channel
+O4001,paid,450.00,CNY,2026-05-03T09:00:00,SHOPIFY_A,wechat
+O4002,shipped,128.50,CNY,2026-05-03T09:10:00,SHOPIFY_B,alipay
+O4003,signed,999.00,CNY,2026-05-03T09:20:00,SHOPIFY_A,card
+O4004,paid,75.00,CNY,2026-05-03T09:30:00,SHOPIFY_C,wechat

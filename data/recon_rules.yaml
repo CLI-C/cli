@@ -1,0 +1,48 @@
+# 对账规则配置
+# 每条规则可独立启用/禁用，调整阈值和风险等级
+rules:
+  - id: missing_payment_record
+    enabled: true
+    risk_level: high
+    next_action: route_for_manual_review
+    trigger_status: ["paid", "shipped", "signed"]
+    description: "订单状态需要支付但支付记录缺失"
+
+  - id: missing_logistics_record
+    enabled: true
+    risk_level: medium
+    next_action: route_for_manual_review
+    trigger_status: ["shipped", "signed"]
+    description: "订单状态需要物流但物流记录缺失"
+
+  - id: amount_mismatch
+    enabled: true
+    risk_level: high
+    next_action: create_ticket
+    tolerance: 0.01
+    description: "订单金额与支付金额不一致"
+
+  - id: over_refund
+    enabled: true
+    risk_level: high
+    next_action: create_ticket
+    tolerance: 0.01
+    description: "退款金额超过已支付金额"
+
+  - id: paid_but_closed
+    enabled: true
+    risk_level: high
+    next_action: create_ticket
+    description: "支付成功但订单已关闭"
+
+  - id: signed_without_pay
+    enabled: true
+    risk_level: high
+    next_action: create_ticket
+    description: "已签收但未成功支付"
+
+  - id: timeout_not_signed
+    enabled: true
+    risk_level: medium
+    next_action: route_for_manual_review
+    description: "物流超时未签收"

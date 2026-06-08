@@ -1,0 +1,5 @@
+payment_id,order_id,pay_status,pay_amount,pay_channel,pay_time,refund_amount
+P5001,O5001,success,100.00,wechat,2026-05-04T08:01:00,0
+P5002,O5002,,50.00,alipay,2026-05-04T08:11:00,0
+P5003,O5003,success,,wechat,2026-05-04T08:21:00,0
+P5004,O5004,success,300.00,card,2026-05-04T08:31:00,0

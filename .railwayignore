@@ -1,0 +1,35 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__
+*.pyc
+*.pyo
+.venv
+venv
+
+# IDE
+.vscode
+.idea
+
+# Data & Logs (runtime)
+data/*.db
+data/test_uploads/
+logs/
+*.log
+
+# Tests
+tests/
+pytest.ini
+
+# Docs
+docs/
+*.md
+
+# Docker
+docker-compose*.yml
+Dockerfile
+
+# Claude
+.claude/

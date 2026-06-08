@@ -32,3 +32,14 @@ data/logs/*.jsonl
 logs/*.log
 tests/_tmp/
 CODEX_TASKS.md
+
+# Database files
+*.db
+data/*.db
+
+# Temporary files
+=3.1
+=*
+
+# Railway volumes data
+data/processed/rpa_screenshots/

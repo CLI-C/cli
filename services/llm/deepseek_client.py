@@ -5,8 +5,9 @@ import os
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Callable
+
+# NOTE: env loading is handled by services.core.config — do NOT add load_dotenv() here.
 
 
 class DeepSeekClientError(RuntimeError):
@@ -21,25 +22,9 @@ class DeepSeekConfig:
     timeout_seconds: float = 15.0
 
 
-def load_dotenv(path: Path | str = ".env") -> None:
-    env_path = Path(path)
-    if not env_path.exists():
-        return
-    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip().strip('"').strip("'")
-        if key and key not in os.environ:
-            os.environ[key] = value
-
-
 def deepseek_enabled() -> bool:
-    load_dotenv()
-    value = os.getenv("DEEPSEEK_ENABLE_LLM", "").strip().lower()
-    return value in {"1", "true", "yes", "on"}
+    from services.core.config import deepseek as ds_cfg
+    return ds_cfg.enabled
 
 
 class DeepSeekClient:
@@ -48,21 +33,15 @@ class DeepSeekClient:
 
     @classmethod
     def from_env(cls) -> "DeepSeekClient":
-        load_dotenv()
-        api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
-        if not api_key:
+        from services.core.config import deepseek as ds_cfg
+        if not ds_cfg.api_key:
             raise DeepSeekClientError("DEEPSEEK_API_KEY is not configured.")
-        timeout_value = os.getenv("DEEPSEEK_TIMEOUT_SECONDS", "15").strip()
-        try:
-            timeout_seconds = float(timeout_value)
-        except ValueError:
-            timeout_seconds = 15.0
         return cls(
             DeepSeekConfig(
-                api_key=api_key,
-                base_url=os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/"),
-                model=os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash"),
-                timeout_seconds=timeout_seconds,
+                api_key=ds_cfg.api_key,
+                base_url=ds_cfg.base_url.rstrip("/"),
+                model=ds_cfg.model,
+                timeout_seconds=ds_cfg.timeout_seconds,
             )
         )
 
@@ -72,15 +51,23 @@ class DeepSeekClient:
         tools: list[dict[str, Any]],
         tool_name: str,
         execute_tool: Callable[[dict[str, Any]], dict[str, Any]],
+        *,
+        max_tokens: int | None = None,
+        temperature: float = 0.2,
+        include_summary: bool = True,
+        summary_max_tokens: int | None = None,
     ) -> tuple[dict[str, Any], str | None]:
+        first_max_tokens = max_tokens if isinstance(max_tokens, int) and max_tokens > 0 else _env_int("DEEPSEEK_TOOL_MAX_TOKENS", 900)
         first = self._chat_completion(
             {
                 "model": self.config.model,
                 "messages": messages,
                 "tools": tools,
-                "tool_choice": {"type": "function", "function": {"name": tool_name}},
-                "temperature": 0.2,
-                "max_tokens": 900,
+                # Keep Function Calling enabled, but avoid forcing a strict
+                # tool_choice mode that some DeepSeek model routes reject.
+                "tool_choice": "auto",
+                "temperature": temperature,
+                "max_tokens": first_max_tokens,
             }
         )
         message = self._first_message(first)
@@ -101,6 +88,14 @@ class DeepSeekClient:
             raise DeepSeekClientError("DeepSeek tool arguments must be a JSON object.")
 
         tool_result = execute_tool(arguments)
+        if not include_summary:
+            return tool_result, None
+
+        final_max_tokens = (
+            summary_max_tokens
+            if isinstance(summary_max_tokens, int) and summary_max_tokens > 0
+            else _env_int("DEEPSEEK_SUMMARY_MAX_TOKENS", 300)
+        )
         followup_messages = [
             *messages,
             message,
@@ -116,8 +111,8 @@ class DeepSeekClient:
                 {
                     "model": self.config.model,
                     "messages": followup_messages,
-                    "temperature": 0.2,
-                    "max_tokens": 300,
+                    "temperature": temperature,
+                    "max_tokens": final_max_tokens,
                 }
             )
             final_message = self._first_message(final)
@@ -158,6 +153,29 @@ class DeepSeekClient:
             raise DeepSeekClientError("DeepSeek API response must be a JSON object.")
         return parsed
 
+    def chat_completion(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str = "auto",
+        max_tokens: int = 1000,
+        temperature: float = 0.2,
+    ) -> dict[str, Any]:
+        """Low-level chat completion call. Used by the Agent core for multi-turn tool calling.
+
+        Returns the raw API response dict (with choices, message, tool_calls, etc.).
+        """
+        payload: dict[str, Any] = {
+            "model": self.config.model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = tool_choice
+        return self._chat_completion(payload)
+
     def _first_message(self, response: dict[str, Any]) -> dict[str, Any]:
         choices = response.get("choices") or []
         if not choices:
@@ -166,3 +184,14 @@ class DeepSeekClient:
         if not isinstance(message, dict):
             raise DeepSeekClientError("DeepSeek API response did not include a message.")
         return message
+
+
+def _env_int(name: str, default: int) -> int:
+    value = os.getenv(name, "").strip()
+    if not value:
+        return default
+    try:
+        parsed = int(value)
+    except ValueError:
+        return default
+    return parsed if parsed > 0 else default

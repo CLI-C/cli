@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>电商订单对账与 AI 工单助手</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="shell">
+
+  <!-- Topbar: Hero + System Card -->
+  <div class="topbar">
+    <div class="hero">
+      <div class="eyebrow">Agent + RPA Platform</div>
+      <h1>电商订单对账与 AI 工单助手</h1>
+      <p>上传电商订单、支付、物流三份 CSV，系统自动对账并识别异常。Agent 自动生成处理方案，人工确认后由 RPA 自动录入工单系统。</p>
+    </div>
+    <div class="system-card">
+      <div class="status"><div class="dot"></div> 系统运行中</div>
+      <strong>{{ total_orders }} 个订单</strong>
+      <span>
+        {% if ds_enabled %}
+          LLM: {{ ds_model }} | Agent 模式: LLM Function Calling
+        {% else %}
+          Agent 模式: 规则兜底
+        {% endif %}
+      </span>
+    </div>
+  </div>
+
+  <!-- Process Steps -->
+  <div class="process">
+    <div class="step {% if report %}done{% else %}active{% endif %}">
+      <b>01</b>
+      <div>
+        <span>上传 CSV</span>
+        <small>订单 + 支付 + 物流</small>
+      </div>
+    </div>
+    <div class="step {% if report %}done{% endif %}">
+      <b>02</b>
+      <div>
+        <span>自动对账</span>
+        <small>规则引擎识别异常</small>
+      </div>
+    </div>
+    <div class="step {% if tickets %}done{% elif report and exception_count > 0 %}active{% endif %}">
+      <b>03</b>
+      <div>
+        <span>Agent 增强</span>
+        <small>LLM 生成处理方案</small>
+      </div>
+    </div>
+    <div class="step {% if approved_count > 0 %}done{% elif pending_count > 0 %}active{% endif %}">
+      <b>04</b>
+      <div>
+        <span>人工审批</span>
+        <small>确认 Agent 方案</small>
+      </div>
+    </div>
+    <div class="step {% if submitted_count > 0 %}done{% endif %}">
+      <b>05</b>
+      <div>
+        <span>RPA 提交</span>
+        <small>自动录入工单系统</small>
+      </div>
+    </div>
+  </div>
+
+  <!-- Metrics -->
+  <div class="metrics">
+    <div class="metric">
+      <div class="k">总订单数</div>
+      <div class="v">{{ total_orders }}</div>
+      <small>本次对账订单总量</small>
+    </div>
+    <div class="metric">
+      <div class="k">自动通过</div>
+      <div class="v">{{ auto_pass }}</div>
+      <small>无需人工干预</small>
+    </div>
+    <div class="metric">
+      <div class="k">异常订单</div>
+      <div class="v">{{ exception_count }}</div>
+      <small>需要处理的异常</small>
+    </div>
+    <div class="metric">
+      <div class="k">自动化率</div>
+      <div class="v">{{ "%.1f"|format(automation_rate * 100) }}%</div>
+      <small>自动通过 / 总量</small>
+    </div>
+  </div>
+
+  <!-- Actions: Upload, Dispatch, RPA -->
+  <div class="actions">
+    <!-- Upload -->
+    <div class="action-card">
+      <div class="form-title">上传 CSV 文件</div>
+      <p class="form-help">上传订单、支付、物流文件（CSV 或 Excel），系统按文件名关键词自动匹配并开始对账。</p>
+      <form id="upload-form" enctype="multipart/form-data">
+        <input type="file" name="files" multiple accept=".csv,.xlsx,.xls" class="file-input" id="file-input">
+        <div style="margin-top:10px">
+          <button type="submit" class="btn" id="btn-upload">开始对账</button>
+        </div>
+        <div class="action-state" id="upload-state">
+          {% if report %}
+            已有对账结果，重新上传将覆盖。
+          {% else %}
+            等待数据上传。
+          {% endif %}
+        </div>
+      </form>
+    </div>
+
+    <!-- Dispatch -->
+    <div class="action-card">
+      <div class="form-title">生成异常工单</div>
+      <p class="form-help">
+        {% if not report %}
+          请先上传并完成对账。
+        {% elif tickets %}
+          已存在工单，重新生成会再次调用 Agent。
+        {% else %}
+          将调用 Agent 生成异常工单，DeepSeek 慢时可能等待几十秒。
+        {% endif %}
+      </p>
+      <form id="dispatch-form">
+        <button type="submit" class="btn" id="btn-dispatch" {% if not report %}disabled{% endif %}>
+          {{ "重新生成异常工单" if tickets else "生成异常工单" }}
+        </button>
+        <div class="action-state" id="dispatch-state"></div>
+      </form>
+    </div>
+
+    <!-- RPA Submit -->
+    <div class="action-card">
+      <div class="form-title">RPA 自动录入</div>
+      <p class="form-help">
+        {% if approved_count > 0 %}
+          当前可执行 {{ approved_count }} 条已确认工单。
+        {% elif pending_count > 0 %}
+          当前可执行 0 条，请先在下方确认 Agent 处理计划。
+        {% else %}
+          当前没有可执行工单，请检查工单状态或重新生成。
+        {% endif %}
+      </p>
+      <div style="display:flex;gap:8px">
+        <form id="rpa-form" style="display:inline">
+          <button type="submit" class="btn" id="btn-rpa" {% if approved_count == 0 %}disabled{% endif %}>
+            Selenium RPA 提交
+          </button>
+        </form>
+        <form id="ai-rpa-form" style="display:inline">
+          <button type="submit" class="btn btn-secondary" id="btn-ai-rpa" {% if approved_count == 0 %}disabled{% endif %}>
+            AI Browser 提交
+          </button>
+        </form>
+      </div>
+      <div class="action-state" id="rpa-state"></div>
+    </div>
+  </div>
+
+  <!-- Quick Actions Row -->
+  <div class="quick-actions">
+    <button type="button" class="btn btn-secondary" id="btn-demo" title="使用示例数据快速体验完整流程">
+      一键演示
+    </button>
+    <div class="export-links">
+      <span class="export-label">导出数据:</span>
+      <a href="/api/export/report?format=xlsx" class="export-link">对账报告 Excel</a>
+      <a href="/api/export/report?format=csv" class="export-link">对账报告 CSV</a>
+      <a href="/api/export/tickets?format=xlsx" class="export-link">工单 Excel</a>
+      <a href="/api/export/tickets?format=csv" class="export-link">工单 CSV</a>
+    </div>
+    <div class="ws-status" id="ws-indicator">
+      <span class="ws-dot"></span> 实时连接
+    </div>
+  </div>
+
+  <!-- Schedule Panel -->
+  <div class="panel">
+    <div class="panel-head">
+      <h3>定时调度</h3>
+      <span class="panel-kicker" id="schedule-status">加载中...</span>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <button type="button" class="btn" id="btn-schedule-start">启动定时对账</button>
+      <button type="button" class="btn btn-secondary" id="btn-schedule-stop">停止</button>
+      <span id="schedule-info" style="font-size:12px;color:#888"></span>
+    </div>
+  </div>
+
+  <!-- Message block -->
+  {% if message %}
+  <div class="msg">{{ message }}</div>
+  {% endif %}
+
+  <!-- Agent Chat Panel -->
+  <div class="panel agent-chat-panel">
+    <div class="panel-head">
+      <h3>Agent 对话</h3>
+      <span class="panel-kicker">与 AI Agent 自然语言交互</span>
+    </div>
+    <div class="chat-messages" id="chat-messages">
+      <div class="chat-msg system">
+        <div class="chat-bubble">你好！我是对账 Agent。你可以问我关于订单、异常、工单的问题，或让我执行对账分析。</div>
+      </div>
+    </div>
+    <form id="chat-form" class="chat-input-bar">
+      <input type="text" id="chat-input" placeholder="输入消息，例如：分析一下当前的异常订单..." autocomplete="off">
+      <button type="submit" class="btn" id="btn-chat-send">发送</button>
+    </form>
+  </div>
+
+  <!-- Results Table -->
+  <div class="panel">
+    <div class="panel-head">
+      <h3>对账结果</h3>
+      <span class="panel-kicker">{{ total_orders }} orders</span>
+    </div>
+    {% if report and report.data_quality and report.data_quality.warnings %}
+    <div class="data-quality-warn" style="margin-bottom:12px;padding:10px 12px;border-left:4px solid #e67e22;background:#fef9e7;border-radius:5px;font-size:12px;color:#7d6608">
+      <b>数据质量提醒 ({{ report.data_quality.warning_count }} 条)：</b>
+      <ul style="margin:6px 0 0;padding-left:18px">
+        {% for w in report.data_quality.warnings[:10] %}
+          <li>{{ w }}</li>
+        {% endfor %}
+        {% if report.data_quality.warning_count > 10 %}
+          <li>…还有 {{ report.data_quality.warning_count - 10 }} 条</li>
+        {% endif %}
+      </ul>
+    </div>
+    {% endif %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>订单号</th><th>决策</th><th>异常类型</th><th>风险等级</th><th>原因</th></tr>
+        </thead>
+        <tbody>
+          {% if report and report.results %}
+            {% for row in report.results[:200] %}
+            <tr>
+              <td>{{ row.order_id }}</td>
+              <td>
+                <span class="badge {% if row.decision == 'auto_pass' %}badge-pass{% else %}badge-exception{% endif %}">
+                  {{ "自动通过" if row.decision == "auto_pass" else "异常" }}
+                </span>
+              </td>
+              <td>{{ row.exception_type or "-" }}</td>
+              <td>{{ row.risk_level or "-" }}</td>
+              <td>{{ row.reason[:60] if row.reason else "-" }}</td>
+            </tr>
+            {% endfor %}
+          {% else %}
+            <tr><td class="empty" colspan="5">暂无对账结果，请先上传三份 CSV 文件并开始对账。</td></tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Workflow Visualization -->
+  <div class="panel">
+    <div class="panel-head">
+      <h3>工作流可视化</h3>
+      <span class="panel-kicker">状态机编排引擎</span>
+    </div>
+    <div class="workflow-canvas" id="workflow-canvas">
+      <!-- Rendered by JS -->
+    </div>
+  </div>
+
+  <!-- Tickets Table -->
+  <div class="panel">
+    <div class="panel-head">
+      <h3>异常工单</h3>
+      <span class="panel-kicker">
+        {% if tickets %}
+          {{ tickets|length }} tickets | Agent: {{ "LLM" if ds_enabled else "规则" }} | 待确认: {{ pending_count }} | 已确认: {{ approved_count }}
+        {% else %}
+          暂无工单
+        {% endif %}
+      </span>
+    </div>
+
+    {% if tickets %}
+    <!-- Approval Panel -->
+    {% if pending_count > 0 %}
+    <div class="approval-panel" id="approval-gate">
+      <div class="approval-summary">
+        <div>
+          <h3>确认 Agent 处理计划</h3>
+          <p>请检查 Agent 为每个异常订单生成的处理方案，确认后可由 RPA 自动录入工单系统。</p>
+        </div>
+        <div class="approval-stats">
+          <span>待确认 <b>{{ pending_count }}</b></span>
+          <span>已确认 <b>{{ approved_count }}</b></span>
+        </div>
+      </div>
+
+      <div class="approval-grid">
+        {% for ticket in tickets[:20] %}
+        <div class="approval-card {{ ticket.get('approval_status', 'pending') }}">
+          <div class="approval-top">
+            <div>
+              <b>{{ ticket.order_id }}</b>
+              <span>{{ ticket.get('exception_type', '-') }}</span>
+            </div>
+            <span class="badge {% if ticket.get('priority') == 'P1' %}badge-pri-high{% elif ticket.get('priority') == 'P2' %}badge-pri-mid{% else %}badge-pri-low{% endif %}">
+              {{ ticket.get('priority', 'P3') }}
+            </span>
+          </div>
+
+          <div class="approval-focus">
+            {{ ticket.get('agent_plan', {}).get('focus', ticket.get('ticket_title', ''))[:120] }}
+          </div>
+
+          <div class="approval-meta">
+            异常: {{ ticket.get('exception_reason', '-')[:80] }}
+          </div>
+
+          {% if ticket.get('agent_plan') %}
+          <div class="approval-cols">
+            <div>
+              <h4>执行步骤</h4>
+              <ul>
+                {% for action in ticket.get('agent_plan', {}).get('actions', [])[:3] %}
+                <li>{{ action[:60] }}</li>
+                {% endfor %}
+              </ul>
+            </div>
+            <div>
+              <h4>SOP 参考</h4>
+              <ul>
+                {% for sop in ticket.get('sop_reference', [])[:2] %}
+                <li>{{ sop }}</li>
+                {% endfor %}
+              </ul>
+            </div>
+            <div>
+              <h4>工具序列</h4>
+              <ul>
+                {% for tool in ticket.get('planned_tools', [])[:3] %}
+                <li>{{ tool[:40] }}</li>
+                {% endfor %}
+              </ul>
+            </div>
+          </div>
+          {% endif %}
+
+          <div class="approval-foot">
+            <span>来源: {{ ticket.get('agent_source', '-') }}</span>
+            {% if ticket.get('approval_status') == 'approved' %}
+              <span class="badge badge-pass">已确认</span>
+            {% elif ticket.get('rpa_status') == 'success' %}
+              <span class="badge badge-pass">已提交</span>
+            {% else %}
+              <label class="approval-check">
+                <input type="checkbox" name="ticket_ids" value="{{ ticket.get('ticket_no', '') }}">
+                确认此方案
+              </label>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="confirm-bar">
+        <button type="button" class="btn" id="btn-approve-selected">确认选中</button>
+        <button type="button" class="btn btn-secondary" id="btn-approve-all">全部确认</button>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Ticket List -->
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>工单号</th><th>订单号</th><th>异常类型</th><th>优先级</th><th>确认状态</th><th>Agent 来源</th><th>执行轨迹</th><th>状态</th></tr>
+        </thead>
+        <tbody>
+          {% for t in tickets[:200] %}
+          <tr>
+            <td>{{ t.get('ticket_no', '-') }}</td>
+            <td>{{ t.get('order_id', '-') }}</td>
+            <td>{{ t.get('exception_type', '-') }}</td>
+            <td>
+              <span class="badge {% if t.get('priority') == 'P1' %}badge-pri-high{% elif t.get('priority') == 'P2' %}badge-pri-mid{% else %}badge-pri-low{% endif %}">
+                {{ t.get('priority', 'P3') }}
+              </span>
+            </td>
+            <td>
+              <span class="badge {% if t.get('approval_status') == 'approved' %}badge-pass{% else %}badge-pri-mid{% endif %}">
+                {{ "已确认" if t.get('approval_status') == 'approved' else "待确认" }}
+              </span>
+            </td>
+            <td>{{ t.get('agent_source', '-') }}</td>
+            <td>
+              {% set trace = t.get('agent_trace', []) %}
+              {% if trace %}
+                {% for step in trace[:3] %}
+                  {{ step.get('stage', '?') }}:{{ step.get('status', '?') }}{% if not loop.last %} → {% endif %}
+                {% endfor %}
+              {% else %}
+                -
+              {% endif %}
+            </td>
+            <td>{{ t.get('status', '-') }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="empty-text">暂无工单生成结果，请先完成对账后再生成异常工单。</p>
+    {% endif %}
+  </div>
+
+  <!-- RPA Results -->
+  {% if rpa_data and rpa_data.get('results') %}
+  <div class="panel">
+    <div class="panel-head">
+      <h3>RPA 执行结果</h3>
+      <span class="panel-kicker">
+        RPA 模式: {{ rpa_data.get('mode', '-') }} | 成功: {{ rpa_data.get('success_total', 0) }} | 失败: {{ rpa_data.get('failed_total', 0) }} | 耗时: {{ rpa_data.get('duration_ms', 0) }}ms
+      </span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>订单号</th><th>Agent 工单号</th><th>Mock 系统工单号</th><th>RPA 状态</th><th>耗时</th><th>截图</th></tr>
+        </thead>
+        <tbody>
+          {% for item in rpa_data.get('results', [])[:200] %}
+          <tr>
+            <td>{{ item.get('order_id', '-') }}</td>
+            <td>{{ item.get('ticket_no', '-') }}</td>
+            <td>{{ item.get('external_ticket_no', '-') }}</td>
+            <td>
+              <span class="badge {% if item.get('status') == 'success' %}badge-pass{% else %}badge-exception{% endif %}">
+                {{ "成功" if item.get('status') == 'success' else "失败" }}
+              </span>
+            </td>
+            <td>{{ item.get('elapsed_ms', 0)|int }}ms</td>
+            <td>
+              {% if item.get('screenshot_path') %}
+                <a href="/rpa-screenshot?path={{ item.screenshot_path }}" target="_blank">查看截图</a>
+              {% else %}
+                -
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- History & Audit -->
+  <div class="two-col-row">
+    <!-- History -->
+    <div class="panel">
+      <div class="panel-head">
+        <h3>历史对账记录</h3>
+        <span class="panel-kicker">最近执行</span>
+      </div>
+      <div id="history-list" class="history-list">
+        <p class="empty-text">加载中...</p>
+      </div>
+    </div>
+
+    <!-- Audit Log -->
+    <div class="panel">
+      <div class="panel-head">
+        <h3>操作审计日志</h3>
+        <span class="panel-kicker">系统事件</span>
+      </div>
+      <div id="audit-list" class="audit-list">
+        <p class="empty-text">加载中...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Trend Analysis Panel -->
+  <div class="panel">
+    <div class="panel-head">
+      <h3>趋势分析</h3>
+      <span class="panel-kicker">多期对比</span>
+    </div>
+    <div id="trends-container">
+      <p class="empty-text">加载中...</p>
+    </div>
+  </div>
+
+  <!-- Rules Configuration Panel -->
+  <div class="panel">
+    <div class="panel-head">
+      <h3>对账规则配置</h3>
+      <span class="panel-kicker" id="rules-source">加载中...</span>
+    </div>
+    <div id="rules-list" class="table-wrap">
+      <p class="empty-text">加载中...</p>
+    </div>
+  </div>
+
+  <!-- Links -->
+  <div class="links">
+    <a href="/api/report">查看最新对账报告 (JSON)</a>
+    <a href="/api/tickets">查看最新工单数据 (JSON)</a>
+    <a href="/api/config">运行时配置</a>
+    <a href="/docs">API 文档 (Swagger)</a>
+  </div>
+
+</div>
+
+<script>
+// ── Upload form ────────────────────────────────────────────────────────
+document.getElementById('upload-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = document.getElementById('btn-upload');
+  const state = document.getElementById('upload-state');
+  btn.disabled = true;
+  btn.textContent = '处理中...';
+  state.textContent = '正在上传并处理，请稍候...';
+  state.className = 'action-state strong';
+
+  const formData = new FormData();
+  const files = document.getElementById('file-input').files;
+  for (const file of files) formData.append('files', file);
+
+  try {
+    const resp = await fetch('/api/reconcile', { method: 'POST', body: formData });
+    const data = await resp.json();
+    if (resp.ok) {
+      state.textContent = `完成: ${data.total_orders} 订单, ${data.decision_distribution?.exception || 0} 异常。页面将刷新...`;
+      setTimeout(() => location.reload(), 1500);
+    } else {
+      state.textContent = `错误: ${data.detail || '未知错误'}`;
+    }
+  } catch (err) {
+    state.textContent = `错误: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '开始对账';
+  }
+});
+
+// ── Dispatch form ──────────────────────────────────────────────────────
+document.getElementById('dispatch-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = document.getElementById('btn-dispatch');
+  const state = document.getElementById('dispatch-state');
+  btn.disabled = true;
+  btn.textContent = 'Agent 处理中...';
+  state.textContent = '正在调用 Agent 生成工单，可能需要几十秒...';
+  state.className = 'action-state strong';
+
+  try {
+    const resp = await fetch('/api/dispatch', { method: 'POST' });
+    const data = await resp.json();
+    if (resp.ok) {
+      state.textContent = `完成: ${data.success_total} 工单已生成。页面将刷新...`;
+      setTimeout(() => location.reload(), 1500);
+    } else {
+      state.textContent = `错误: ${data.detail || '未知错误'}`;
+    }
+  } catch (err) {
+    state.textContent = `错误: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '重新生成异常工单';
+  }
+});
+
+// ── RPA submit ─────────────────────────────────────────────────────────
+document.getElementById('rpa-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = document.getElementById('btn-rpa');
+  const state = document.getElementById('rpa-state');
+  btn.disabled = true;
+  btn.textContent = 'RPA 执行中...';
+  state.textContent = '正在启动 Selenium RPA...';
+  state.className = 'action-state strong';
+
+  try {
+    const resp = await fetch('/api/rpa-submit', { method: 'POST' });
+    const data = await resp.json();
+    if (resp.ok) {
+      state.textContent = `完成: ${data.success_total || 0} 成功, ${data.failed_total || 0} 失败。页面将刷新...`;
+      setTimeout(() => location.reload(), 1500);
+    } else {
+      state.textContent = `错误: ${data.detail || '未知错误'}`;
+    }
+  } catch (err) {
+    state.textContent = `错误: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Selenium RPA 提交';
+  }
+});
+
+// ── AI RPA submit ──────────────────────────────────────────────────────
+document.getElementById('ai-rpa-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = document.getElementById('btn-ai-rpa');
+  const state = document.getElementById('rpa-state');
+  btn.disabled = true;
+  btn.textContent = 'AI Browser 执行中...';
+  state.textContent = '正在启动 Playwright AI 浏览器...';
+  state.className = 'action-state strong';
+
+  try {
+    const resp = await fetch('/api/ai-rpa-submit', { method: 'POST' });
+    const data = await resp.json();
+    if (resp.ok) {
+      state.textContent = `完成: ${data.steps_completed || 0}/${data.total_steps || 0} 步骤, 耗时 ${data.duration_ms || 0}ms`;
+    } else {
+      state.textContent = `错误: ${data.detail || '未知错误'}`;
+    }
+  } catch (err) {
+    state.textContent = `错误: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'AI Browser 提交';
+  }
+});
+
+// ── Approval ───────────────────────────────────────────────────────────
+document.getElementById('btn-approve-selected')?.addEventListener('click', async () => {
+  const checked = document.querySelectorAll('input[name="ticket_ids"]:checked');
+  const ids = Array.from(checked).map(cb => cb.value);
+  if (ids.length === 0) { alert('请先勾选要确认的工单'); return; }
+
+  try {
+    const resp = await fetch('/api/approve', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ ticket_ids: ids, action: 'selected' }),
+    });
+    if (resp.ok) { location.reload(); }
+  } catch (err) { alert('确认失败: ' + err.message); }
+});
+
+document.getElementById('btn-approve-all')?.addEventListener('click', async () => {
+  try {
+    const resp = await fetch('/api/approve', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ action: 'all' }),
+    });
+    if (resp.ok) { location.reload(); }
+  } catch (err) { alert('确认失败: ' + err.message); }
+});
+
+// ── One-click Demo ─────────────────────────────────────────────────────
+document.getElementById('btn-demo')?.addEventListener('click', async () => {
+  const btn = document.getElementById('btn-demo');
+  btn.disabled = true;
+  btn.textContent = '生成中...';
+
+  try {
+    const resp = await fetch('/api/demo/generate', { method: 'POST' });
+    const data = await resp.json();
+    if (resp.ok) {
+      btn.textContent = `${data.orders} 订单, ${data.tickets} 工单已生成`;
+      setTimeout(() => location.reload(), 1500);
+    } else {
+      btn.textContent = '演示失败';
+      alert(data.detail || '生成失败');
+    }
+  } catch (err) {
+    btn.textContent = '演示失败';
+    alert(err.message);
+  } finally {
+    setTimeout(() => { btn.disabled = false; btn.textContent = '一键演示'; }, 3000);
+  }
+});
+
+// ── Agent Chat ─────────────────────────────────────────────────────────
+const chatMessages = document.getElementById('chat-messages');
+const chatInput = document.getElementById('chat-input');
+const chatHistory = [];
+
+function addChatMessage(role, content, trace) {
+  const div = document.createElement('div');
+  div.className = `chat-msg ${role}`;
+  const bubble = document.createElement('div');
+  bubble.className = 'chat-bubble';
+  bubble.textContent = content;
+  div.appendChild(bubble);
+
+  if (trace && trace.length > 0) {
+    const traceDiv = document.createElement('div');
+    traceDiv.className = 'chat-trace';
+    trace.forEach(t => {
+      const step = document.createElement('span');
+      step.className = 'trace-tag';
+      step.textContent = `步骤${t.step}: ${t.tool || '思考'}`;
+      step.title = t.thought || '';
+      traceDiv.appendChild(step);
+    });
+    div.appendChild(traceDiv);
+  }
+
+  chatMessages.appendChild(div);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+document.getElementById('chat-form')?.addEventListener('submit', async e => {
+  e.preventDefault();
+  const msg = chatInput.value.trim();
+  if (!msg) return;
+
+  addChatMessage('user', msg);
+  chatHistory.push({ role: 'user', content: msg });
+  chatInput.value = '';
+
+  const sendBtn = document.getElementById('btn-chat-send');
+  sendBtn.disabled = true;
+  sendBtn.textContent = '思考中...';
+
+  try {
+    const resp = await fetch('/api/agent/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: msg, history: chatHistory.slice(-6) }),
+    });
+    const data = await resp.json();
+    if (resp.ok) {
+      addChatMessage('agent', data.answer || '处理完成', data.trace);
+      chatHistory.push({ role: 'assistant', content: data.answer || '' });
+    } else {
+      addChatMessage('system', `错误: ${data.error || data.detail || '未知错误'}`);
+    }
+  } catch (err) {
+    addChatMessage('system', `连接错误: ${err.message}`);
+  } finally {
+    sendBtn.disabled = false;
+    sendBtn.textContent = '发送';
+  }
+});
+
+// ── Workflow Visualization ─────────────────────────────────────────────
+async function loadWorkflow() {
+  const canvas = document.getElementById('workflow-canvas');
+  if (!canvas) return;
+
+  try {
+    const resp = await fetch('/api/workflow/visual');
+    const data = await resp.json();
+    if (!resp.ok) return;
+
+    const { nodes, edges } = data;
+    if (!nodes || nodes.length === 0) return;
+
+    // Simple horizontal layout
+    const nodeWidth = 120;
+    const nodeHeight = 50;
+    const gap = 40;
+    const totalWidth = nodes.length * (nodeWidth + gap) - gap;
+    const svgWidth = totalWidth + 40;
+    const svgHeight = 120;
+
+    let svg = `<svg width="${svgWidth}" height="${svgHeight}" viewBox="0 0 ${svgWidth} ${svgHeight}" xmlns="http://www.w3.org/2000/svg">`;
+
+    const nodePositions = {};
+    nodes.forEach((node, i) => {
+      const x = 20 + i * (nodeWidth + gap);
+      const y = 35;
+      nodePositions[node.id] = { x: x + nodeWidth / 2, y: y + nodeHeight / 2 };
+
+      const colors = {
+        action: '#b4512b',
+        condition: '#23636b',
+        human_gate: '#936311',
+      };
+      const fill = colors[node.type] || '#68635b';
+
+      svg += `<rect x="${x}" y="${y}" width="${nodeWidth}" height="${nodeHeight}" rx="6" fill="${fill}" opacity="0.9"/>`;
+      svg += `<text x="${x + nodeWidth / 2}" y="${y + nodeHeight / 2 + 5}" text-anchor="middle" fill="#fff" font-size="12" font-weight="bold" font-family="Microsoft YaHei">${node.name}</text>`;
+    });
+
+    edges.forEach(edge => {
+      const from = nodePositions[edge.from];
+      const to = nodePositions[edge.to];
+      if (!from || !to) return;
+      const x1 = from.x + nodeWidth / 2;
+      const x2 = to.x - nodeWidth / 2;
+      const y = from.y;
+      svg += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="#cdbb9e" stroke-width="2" marker-end="url(#arrow)"/>`;
+      if (edge.label) {
+        svg += `<text x="${(x1 + x2) / 2}" y="${y - 8}" text-anchor="middle" fill="#68635b" font-size="10">${edge.label}</text>`;
+      }
+    });
+
+    svg += `<defs><marker id="arrow" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6" fill="#cdbb9e"/></marker></defs>`;
+    svg += '</svg>';
+
+    canvas.innerHTML = svg;
+  } catch (err) {
+    canvas.innerHTML = '<p class="empty-text">无法加载工作流数据</p>';
+  }
+}
+
+// ── History & Audit ────────────────────────────────────────────────────
+async function loadHistory() {
+  const el = document.getElementById('history-list');
+  if (!el) return;
+
+  try {
+    const resp = await fetch('/api/history?limit=10');
+    const data = await resp.json();
+    if (!data.length) {
+      el.innerHTML = '<p class="empty-text">暂无历史记录</p>';
+      return;
+    }
+    el.innerHTML = data.map(h => `
+      <div class="history-item">
+        <div class="history-meta">
+          <span class="history-time">${h.timestamp}</span>
+          <span class="badge badge-pass">${h.total_orders} 订单</span>
+          <span class="badge badge-exception">${h.exceptions} 异常</span>
+        </div>
+        <div class="history-rate">自动化率 ${(h.automation_rate * 100).toFixed(1)}%</div>
+      </div>
+    `).join('');
+  } catch {
+    el.innerHTML = '<p class="empty-text">加载失败</p>';
+  }
+}
+
+async function loadAudit() {
+  const el = document.getElementById('audit-list');
+  if (!el) return;
+
+  try {
+    const resp = await fetch('/api/audit?limit=10');
+    const data = await resp.json();
+    if (!data.length) {
+      el.innerHTML = '<p class="empty-text">暂无审计日志</p>';
+      return;
+    }
+    el.innerHTML = data.map(a => `
+      <div class="audit-item">
+        <span class="audit-level ${a.level || 'info'}">${(a.level || 'info').toUpperCase()}</span>
+        <span class="audit-msg">${a.message || a.msg || '-'}</span>
+        <span class="audit-time">${a.timestamp || a.time || ''}</span>
+      </div>
+    `).join('');
+  } catch {
+    el.innerHTML = '<p class="empty-text">加载失败</p>';
+  }
+}
+
+// ── WebSocket ──────────────────────────────────────────────────────────
+function connectWebSocket() {
+  const indicator = document.getElementById('ws-indicator');
+  const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(`${wsProtocol}//${location.host}/ws`);
+
+  ws.onopen = () => {
+    if (indicator) {
+      indicator.querySelector('.ws-dot').style.background = '#79d28f';
+      indicator.title = 'WebSocket 已连接';
+    }
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data);
+      if (data.type === 'demo_complete') {
+        location.reload();
+      }
+    } catch {}
+  };
+
+  ws.onclose = () => {
+    if (indicator) {
+      indicator.querySelector('.ws-dot').style.background = '#a33a2a';
+      indicator.title = 'WebSocket 已断开，3秒后重连...';
+    }
+    setTimeout(connectWebSocket, 3000);
+  };
+
+  ws.onerror = () => ws.close();
+}
+
+// ── Schedule ──────────────────────────────────────────────────────────
+async function loadScheduleStatus() {
+  try {
+    const resp = await fetch('/api/schedule/status');
+    const data = await resp.json();
+    const statusEl = document.getElementById('schedule-status');
+    const infoEl = document.getElementById('schedule-info');
+    if (data.running) {
+      statusEl.textContent = '运行中';
+      statusEl.style.color = '#79d28f';
+      if (data.jobs && data.jobs.length > 0) {
+        infoEl.textContent = `下次执行: ${data.jobs[0].next_run}`;
+      }
+    } else {
+      statusEl.textContent = '已停止';
+      statusEl.style.color = '#a33a2a';
+      infoEl.textContent = '';
+    }
+  } catch { /* ignore */ }
+}
+
+document.getElementById('btn-schedule-start')?.addEventListener('click', async () => {
+  try {
+    const resp = await fetch('/api/schedule/start', { method: 'POST' });
+    const data = await resp.json();
+    if (resp.ok) {
+      loadScheduleStatus();
+    } else {
+      alert(data.detail || '启动失败');
+    }
+  } catch (err) { alert('启动失败: ' + err.message); }
+});
+
+document.getElementById('btn-schedule-stop')?.addEventListener('click', async () => {
+  try {
+    await fetch('/api/schedule/stop', { method: 'POST' });
+    loadScheduleStatus();
+  } catch (err) { alert('停止失败: ' + err.message); }
+});
+
+// ── Trend Analysis ────────────────────────────────────────────────────
+async function loadTrends() {
+  const container = document.getElementById('trends-container');
+  if (!container) return;
+  try {
+    const resp = await fetch('/api/trends?limit=20');
+    const data = await resp.json();
+    if (!data.timestamps || data.timestamps.length === 0) {
+      container.innerHTML = '<p class="empty-text">暂无历史数据，执行多次对账后将展示趋势。</p>';
+      return;
+    }
+
+    const maxOrders = Math.max(...data.total_orders, 1);
+    const barWidth = Math.max(Math.floor(600 / data.timestamps.length) - 4, 12);
+    let svg = `<svg width="100%" height="200" viewBox="0 0 700 200" xmlns="http://www.w3.org/2000/svg" style="max-width:700px">`;
+
+    // Automation rate bars
+    data.automation_rates.forEach((rate, i) => {
+      const x = 40 + i * (barWidth + 4);
+      const h = Math.round(rate * 140);
+      const y = 160 - h;
+      svg += `<rect x="${x}" y="${y}" width="${barWidth}" height="${h}" fill="#79d28f" opacity="0.8"><title>${data.timestamps[i]}: ${(rate * 100).toFixed(1)}%</title></rect>`;
+    });
+
+    // X-axis labels (show every Nth)
+    const step = Math.max(1, Math.floor(data.timestamps.length / 8));
+    data.timestamps.forEach((ts, i) => {
+      if (i % step === 0) {
+        const x = 40 + i * (barWidth + 4) + barWidth / 2;
+        const label = ts.length > 8 ? ts.slice(4, 8) : ts;
+        svg += `<text x="${x}" y="180" text-anchor="middle" fill="#888" font-size="9">${label}</text>`;
+      }
+    });
+
+    svg += `<text x="5" y="15" fill="#888" font-size="10">自动化率</text>`;
+    svg += '</svg>';
+
+    // Exception trends summary
+    const exceptionTypes = Object.keys(data.exception_trends);
+    if (exceptionTypes.length > 0) {
+      svg += '<div style="margin-top:10px;font-size:12px">';
+      exceptionTypes.forEach(et => {
+        const counts = data.exception_trends[et];
+        const total = counts.reduce((a, b) => a + b, 0);
+        if (total > 0) {
+          svg += `<span style="display:inline-block;margin:2px 8px 2px 0;padding:2px 8px;background:#f0f0f0;border-radius:4px">${et}: ${total} 次</span>`;
+        }
+      });
+      svg += '</div>';
+    }
+
+    container.innerHTML = svg;
+  } catch {
+    container.innerHTML = '<p class="empty-text">加载趋势数据失败</p>';
+  }
+}
+
+// ── Rules Configuration ───────────────────────────────────────────────
+async function loadRules() {
+  const listEl = document.getElementById('rules-list');
+  const sourceEl = document.getElementById('rules-source');
+  if (!listEl) return;
+  try {
+    const resp = await fetch('/api/rules');
+    const data = await resp.json();
+    if (!data.rules || data.rules.length === 0) {
+      sourceEl.textContent = '硬编码';
+      listEl.innerHTML = '<p class="empty-text">当前使用硬编码规则。创建 data/recon_rules.yaml 可自定义规则。</p>';
+      return;
+    }
+
+    sourceEl.textContent = `YAML 配置 (${data.rules.length} 条)`;
+    let html = '<table><thead><tr><th>规则 ID</th><th>描述</th><th>风险等级</th><th>执行动作</th><th>启用</th></tr></thead><tbody>';
+    data.rules.forEach(r => {
+      const enabledBadge = r.enabled
+        ? '<span class="badge badge-pass">启用</span>'
+        : '<span class="badge badge-exception">禁用</span>';
+      const riskBadge = r.risk_level === 'high'
+        ? '<span class="badge badge-pri-high">高</span>'
+        : '<span class="badge badge-pri-mid">中</span>';
+      html += `<tr>
+        <td>${r.id}</td>
+        <td>${r.description || '-'}</td>
+        <td>${riskBadge}</td>
+        <td>${r.next_action || '-'}</td>
+        <td>${enabledBadge}</td>
+      </tr>`;
+    });
+    html += '</tbody></table>';
+    listEl.innerHTML = html;
+  } catch {
+    listEl.innerHTML = '<p class="empty-text">加载规则配置失败</p>';
+  }
+}
+
+// ── Init ───────────────────────────────────────────────────────────────
+loadWorkflow();
+loadHistory();
+loadAudit();
+loadScheduleStatus();
+loadTrends();
+loadRules();
+connectWebSocket();
+</script>
+</body>
+</html>

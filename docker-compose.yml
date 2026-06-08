@@ -12,7 +12,15 @@ services:
       DEEPSEEK_BASE_URL: "${DEEPSEEK_BASE_URL:-https://api.deepseek.com}"
       DEEPSEEK_MODEL: "${DEEPSEEK_MODEL:-deepseek-v4-flash}"
       DEEPSEEK_TIMEOUT_SECONDS: "${DEEPSEEK_TIMEOUT_SECONDS:-15}"
+      RPA_BROWSER: "${RPA_BROWSER:-chrome}"
+      RPA_HEADLESS: "${RPA_HEADLESS:-1}"
+      MOCK_TICKET_BASE_URL: "${MOCK_TICKET_BASE_URL:-http://127.0.0.1:8030/mock-ticket}"
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8030/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

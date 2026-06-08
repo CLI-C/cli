@@ -15,16 +15,16 @@ class ReconStageATests(unittest.TestCase):
             "payments.csv": (base / "payments.csv").read_bytes(),
             "logistics.csv": (base / "logistics.csv").read_bytes(),
         }
-        orders, pays, logs = parse_triplet(files)
+        orders, pays, logs, warnings = parse_triplet(files)
         self.assertEqual(len(orders), 4)
         self.assertEqual(len(pays), 4)
         self.assertEqual(len(logs), 3)
 
     def test_reconcile_distribution(self) -> None:
         base = Path("data/recon_samples")
-        orders = parse_orders((base / "orders.csv").read_bytes())
-        pays = parse_payments((base / "payments.csv").read_bytes())
-        logs = parse_logistics((base / "logistics.csv").read_bytes())
+        orders, _ = parse_orders((base / "orders.csv").read_bytes())
+        pays, _ = parse_payments((base / "payments.csv").read_bytes())
+        logs, _ = parse_logistics((base / "logistics.csv").read_bytes())
         report = reconcile(orders, pays, logs)
         self.assertEqual(report["total_orders"], 4)
         self.assertIn("decision_distribution", report)
